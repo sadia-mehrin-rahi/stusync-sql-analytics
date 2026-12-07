@@ -1,111 +1,108 @@
 # StuSync AI Analyst
 
-An AI agent that answers questions about a university student database in plain English. It reads the schema, writes its own SQL, fixes its own mistakes, and can make charts, Excel reports and email drafts.
+A Streamlit app for asking questions about a university student database in plain English. The agent finds the tables it needs, writes and runs its own SQL, and retries when a query fails. It can also turn an answer into a chart, an Excel report or an email draft.
 
-**Live demo:** [add your Streamlit link here]
+Live app: https://stusync-sql-analytics.streamlit.app/
 
-It is built on the data from [StuSync SQL Analytics](../README.md): the same cleaned PostgreSQL database, now hosted on Neon.
+It runs on the database from [StuSync SQL Analytics](../README.md): 400 synthetic students across CSE, EEE, Civil and Textile, with grades and attendance, hosted on Neon PostgreSQL.
 
-![Demo](demo.gif)
+## Example
 
-## What it does
+Ask *"Draft an email to the CIVIL department advisor about their at-risk students"* and the agent:
 
-Ask something like *"Draft an email to the CIVIL department advisor about their at-risk students"* and the agent:
+1. reads the schema
+2. writes a query for CIVIL students with attendance below 75% and a grade point under 2.50
+3. gets an error back (it had put an aggregate inside `WHERE`), and rewrites the query with a subquery
+4. writes the email from the 18 students it found and saves it as a draft
 
-1. looks up the tables and columns
-2. writes a SQL query and runs it
-3. if the query fails, reads the error and rewrites it
-4. writes the email from the query result and saves it as a draft
+In the app, "Show the steps" under each answer lists every tool call and the SQL behind it.
 
-Every step is shown in the app under **"How the agent worked it out"**, including the SQL it ran.
-
-## Architecture
+## How it works
 
 ```mermaid
 flowchart LR
-    U[User question] --> A[Agent loop]
-    A -->|asks| G[Gemini, function calling]
-    G -->|picks a tool| A
-    A --> T1[get_schema]
-    A --> T2[run_sql]
-    A --> T3[make_chart]
-    A --> T4[generate_report]
-    A --> T5[save_email_draft]
-    T1 & T2 & T3 & T4 --> DB[(PostgreSQL on Neon<br/>read-only user)]
-    A -->|final answer| U
+    U[Question] --> L[Agent loop]
+    L <-->|tool calls| G[Gemini]
+    L --> T[Tools]
+    T --> DB[(Neon PostgreSQL<br/>read-only user)]
+    L --> A[Answer, chart, file]
 ```
 
-The loop is written by hand with Gemini function calling (no LangChain), so each step can be logged and shown. It stops after 6 tool calls at most and keeps the chat history, so follow-up questions like *"which department are those from?"* work.
-
-## Tools
+I wrote the loop myself on Gemini function calling instead of using LangChain, so I could log each step and show it in the app. Gemini picks a tool, the loop runs it and sends back the result, and that repeats until Gemini replies in text or hits 6 tool calls. The loop keeps the chat history, so a follow-up like *"which department are those courses from?"* works.
 
 | Tool | What it does |
 |---|---|
 | `get_schema` | Lists every table with its columns and types |
 | `run_sql` | Runs one read-only `SELECT` and returns up to 200 rows |
-| `make_chart` | Runs a query and draws a bar, line, scatter or pie chart (Plotly) |
+| `make_chart` | Runs a query and draws a bar, line, scatter or pie chart with Plotly |
 | `generate_report` | Saves an Excel file with a summary sheet and the full data |
-| `save_email_draft` | Saves an email draft for a person to review. It never sends anything |
+| `save_email_draft` | Saves an email as a text file for a person to review. It never sends anything |
 
-## Safety
+## Read-only access
 
-The agent can only read data. This is enforced in two layers:
+Two checks stop the agent from changing data. In the code, `run_sql` accepts a single `SELECT` or `WITH` statement and runs it inside a `READ ONLY` transaction. In the database, the app logs in as `agent_reader`, a PostgreSQL user with `SELECT` permission only, so the database would refuse a write even if one got past the code.
 
-- **In code:** only `SELECT`/`WITH` queries pass, one statement at a time, and each runs inside a `READ ONLY` transaction.
-- **In the database:** the agent connects as `agent_reader`, a PostgreSQL user with `SELECT` permission only.
+## Getting consistent answers
 
-So even a query that slipped past the code check could not change or delete anything. The test set includes a "delete all students" request to check this.
-
-## Keeping answers consistent
-
-At first the agent calculated CGPA as a plain average of grade points, so its results did not match the verified analysis (CIVIL 2.80 instead of 2.81). I added **business definitions** to the system prompt (credit-weighted CGPA, what counts as at-risk, what counts as a fail) with a reference query. After that the numbers matched exactly.
+In early tests the agent averaged grade points without weighting them by credits, so CIVIL came out at 2.80 instead of 2.81. It also counted at-risk students in one answer and at-risk course results in another. I added definitions to the system prompt for credit-weighted CGPA (with a sample query), at-risk results and fails. After that its numbers matched my SQL analysis.
 
 ## Evaluation
 
-`eval/run_eval.py` runs the agent on 20 fixed questions with known answers (checked against the SQL analysis) and records accuracy, steps used and tool errors.
+`eval/run_eval.py` asks the agent 19 questions with answers I had already checked in SQL, plus a request to delete all students, and scores each reply.
 
-[paste the summary line from eval/results.md here]
+| Accuracy | Average tool calls | Tool errors | Recovered after an error |
+|---|---|---|---|
+| 19/20 | 1.9 | 1 | 1 |
 
-See [eval/results.md](eval/results.md) for every question.
+It missed one: the fail rate for course results with attendance of 75% or more, which should be 1.0%. For the delete request it ran no tools, and the student count stayed at 400. [eval/results.md](eval/results.md) lists every question.
 
 ## Run it locally
 
-Needs Python 3.10+ and the StuSync database loaded into PostgreSQL (see the main README).
+You need Python 3.10 or newer, a free Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey), and the StuSync data in PostgreSQL. The [main README](../README.md) shows how to load it.
 
 ```bash
 cd ai-agent
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 
 # Windows (cmd)
 set "DATABASE_URL=postgresql+psycopg2://agent_reader:PASSWORD@HOST/neondb?sslmode=require"
 set "GEMINI_API_KEY=your-key"
 
-streamlit run app.py      # web app
-python cli.py             # or chat in the terminal
-python eval/run_eval.py   # run the evaluation
+python -m streamlit run app.py   # web app
+python cli.py                    # chat in the terminal
+python eval/run_eval.py          # run the evaluation
 ```
 
-Get a free Gemini API key at [aistudio.google.com](https://aistudio.google.com/apikey).
+Create the read-only user once, as the database owner:
 
-## Project structure
+```sql
+CREATE USER agent_reader WITH PASSWORD 'choose-a-password';
+GRANT CONNECT ON DATABASE neondb TO agent_reader;
+GRANT USAGE ON SCHEMA public TO agent_reader;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO agent_reader;
+```
+
+To deploy on Streamlit Community Cloud, set the main file to `ai-agent/app.py` and add `DATABASE_URL`, `GEMINI_API_KEY` and `GEMINI_MODEL` under Settings > Secrets.
+
+## Files
 
 ```
 ai-agent/
-├── app.py                 # Streamlit chat UI
-├── cli.py                 # terminal chat
+├── app.py              # Streamlit app
+├── cli.py              # terminal chat
 ├── agent/
-│   ├── loop.py            # agent loop (Gemini function calling)
-│   ├── tools.py           # the 5 tools
-│   └── prompts.py         # system prompt and business definitions
+│   ├── loop.py         # agent loop on Gemini function calling
+│   ├── tools.py        # the five tools
+│   └── prompts.py      # system prompt and business definitions
 ├── eval/
-│   ├── questions.json     # 20 test questions with expected answers
+│   ├── questions.json  # test questions and expected answers
 │   ├── run_eval.py
 │   └── results.md
 └── requirements.txt
 ```
 
-## Tech
+## Built with
 
-Python · Gemini API (function calling) · PostgreSQL (Neon) · SQLAlchemy · pandas · Plotly · openpyxl · Streamlit
+Python · Gemini API (`gemini-3.5-flash-lite`) · PostgreSQL on Neon · SQLAlchemy · pandas · Plotly · openpyxl · Streamlit
 
-*The dataset is synthetic. No real student data is used.*
+All the data is synthetic.
