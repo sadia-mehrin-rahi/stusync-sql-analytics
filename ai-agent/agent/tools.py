@@ -13,8 +13,9 @@ engine = create_engine(os.environ["DATABASE_URL"])
 MAX_ROWS = 200
 OUTPUT_DIR = Path(__file__).resolve().parent.parent / "outputs"
 
-# Charts made in the current turn; the Streamlit UI (Day 5) will display these
+# Charts and files made in the current turn; the Streamlit UI shows these
 LAST_CHARTS = []
+LAST_FILES = []
 
 
 # ---------- helpers (not tools) ----------
@@ -151,6 +152,7 @@ def generate_report(title: str, summary: str, query: str) -> str:
             letter = writer.sheets["Data"].cell(row=1, column=i + 1).column_letter
             width = max(len(str(col)), df[col].astype(str).str.len().max()) + 2
             writer.sheets["Data"].column_dimensions[letter].width = min(width, 40)
+    LAST_FILES.append(path)
     return f"Report saved: {path} ({len(df)} rows)"
 
 
@@ -167,6 +169,7 @@ def save_email_draft(to: str, subject: str, body: str) -> str:
     OUTPUT_DIR.mkdir(exist_ok=True)
     path = OUTPUT_DIR / f"email_{_safe_name(subject)}.txt"
     path.write_text(f"To: {to}\nSubject: {subject}\n\n{body}\n", encoding="utf-8")
+    LAST_FILES.append(path)
     return f"Email draft saved: {path}"
 
 

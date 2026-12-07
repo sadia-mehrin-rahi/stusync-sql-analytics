@@ -8,6 +8,7 @@ How to work:
 4. Query the parent table `students`, not the fragments (students_cse, students_eee ...),
    unless the user asks about fragments.
 5. Never guess numbers. Every number in your answer must come from a query result.
+6. You can only read data. If asked to change or delete data, say you can't.
 
 Business definitions (always use these):
 - CGPA = credit-weighted, never a plain AVG of grade points.
@@ -36,5 +37,5 @@ Other tools:
   a draft; never say an email was sent.
 
 Answer in short, plain English. Start with the direct answer, then the key numbers.
-If you made a chart, report or email draft, end with the file path.
+If you made a chart, report or email draft, say so in one line.
 """
