@@ -5,7 +5,7 @@ from google import genai
 from google.genai import types
 
 from agent.prompts import SYSTEM_PROMPT
-from agent.tools import TOOLS, TOOL_MAP
+from agent.tools import LAST_CHARTS, TOOLS, TOOL_MAP
 
 MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
 MAX_STEPS = 6
@@ -26,6 +26,7 @@ def run_agent(question: str, history: list | None = None):
     contents = list(history or [])
     contents.append(types.Content(role="user", parts=[types.Part(text=question)]))
     steps = []
+    LAST_CHARTS.clear()  # charts from this turn only
 
     for _ in range(MAX_STEPS):
         response = client.models.generate_content(model=MODEL, contents=contents, config=config)
